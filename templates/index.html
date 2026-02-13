@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Resume & Placement Assistant</title>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+    <div class="container">
+        <header>
+            <h1>🎯 AI Resume Screening & Placement Assistant</h1>
+            <p class="subtitle">Intelligent Candidate Ranking & Prediction System</p>
+        </header>
+
+        <!-- ================= FORM SECTION ================= -->
+        <div class="card">
+            <h2>⚙️ Configuration & Upload</h2>
+
+            {% if error %}
+            <div class="form-group">
+                <p class="text-danger"><strong>Error:</strong> {{ error }}</p>
+            </div>
+            {% endif %}
+
+            <form method="POST" enctype="multipart/form-data">
+                <div class="form-group">
+                    <label for="dataset">Upload Dataset (Excel)</label>
+                    <input type="file" name="dataset" id="dataset" accept=".xlsx, .xls">
+                </div>
+
+                <div class="form-group">
+                    <label for="job_role">Job Role</label>
+                    <select name="job_role" id="job_role">
+                        <option value="All">All Roles</option>
+                        {% for role in job_roles %}
+                        <option value="{{ role }}" {% if selected_role==role %}selected{% endif %}>
+                            {{ role }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label>Branches</label>
+                    <div class="checkbox-group">
+                        {% for branch in branches %}
+                        <label>
+                            <input type="checkbox" name="branch" value="{{ branch }}" {% if branch in selected_branches
+                                %}checked{% endif %}>
+                            {{ branch }}
+                        </label>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="vacant_seats">Vacant Seats</label>
+                    <input type="number" name="vacant_seats" id="vacant_seats"
+                        value="{{ request.form.get('vacant_seats', 5) }}" min="1">
+                </div>
+
+                <button type="submit" class="btn-primary">Analyze & Rank Candidates</button>
+            </form>
+        </div>
+
+        <!-- ================= RESULTS SECTION ================= -->
+        {% if results is not none and not results.empty %}
+
+        <div class="card">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                <h2>📋 Candidate Ranking</h2>
+                <a href="{{ url_for('download') }}" class="btn-secondary">⬇ Download CSV</a>
+            </div>
+
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Rank</th>
+                            <th>Name</th>
+                            <th>Branch</th>
+                            <th>Score (%)</th>
+                            <th>Status</th>
+                            <th>Insight</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for _, row in results.iterrows() %}
+                        <tr>
+                            <td>#{{ row.Rank }}</td>
+                            <td>{{ row.Full_Name }}</td>
+                            <td>{{ row.Branch }}</td>
+                            <td>
+                                <div
+                                    style="width: 100%; background: #e2e8f0; border-radius: 4px; height: 8px; margin-bottom: 4px;">
+                                    <div class="progress-fill" data-width="{{ row.Predicted_Probability }}"
+                                        style="width: 0%; background: #2563eb; height: 8px; border-radius: 4px;">
+                                    </div>
+                                </div>
+                                {{ "%.1f"|format(row.Predicted_Probability) }}%
+                            </td>
+                            <td>
+                                <span
+                                    class="badge {% if row.Recommendation == 'Select' %}badge-select{% else %}badge-waitlist{% endif %}">
+                                    {{ row.Recommendation }}
+                                </span>
+                            </td>
+                            <td style="font-size: 0.9em; color: gray;">{{ row.Explanation }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>📊 Placement Probability Distribution</h2>
+            <div class="chart-container">
+                <canvas id="probChart"></canvas>
+            </div>
+        </div>
+
+        <script id="data-labels" type="application/json">
+            {{ results["Full_Name"].tolist() | tojson }}
+        </script>
+        <script id="data-probs" type="application/json">
+            {{ results["Predicted_Probability"].tolist() | tojson }}
+        </script>
+
+        <script>
+            document.addEventListener('DOMContentLoaded', function () {
+                // Apply progress bar widths
+                document.querySelectorAll('.progress-fill').forEach(el => {
+                    el.style.width = el.getAttribute('data-width') + '%';
+                });
+
+                const labels = JSON.parse(document.getElementById('data-labels').textContent);
+                const data = JSON.parse(document.getElementById('data-probs').textContent);
+                const colors = data.map(val => val >= 80 ? '#10b981' : (val >= 50 ? '#3b82f6' : '#94a3b8'));
+
+                const chart = new Chart(document.getElementById("probChart"), {
+                    type: "bar",
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            label: "Placement Probability (%)",
+                            data: data,
+                            backgroundColor: colors,
+                            borderRadius: 6,
+                            borderSkipped: false
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: {
+                                callbacks: {
+                                    label: function (context) {
+                                        return context.raw.toFixed(2) + '%';
+                                    }
+                                }
+                            }
+                        },
+                        scales: {
+                            y: {
+                                beginAtZero: true,
+                                max: 100,
+                                grid: { color: '#f1f5f9' }
+                            },
+                            x: {
+                                grid: { display: false },
+                                ticks: { autoSkip: false, maxRotation: 90, minRotation: 0 }
+                            }
+                        }
+                    }
+                });
+            });
+        </script>
+        {% endif %}
+    </div>
+</body>
+
+</html>
